@@ -6,8 +6,9 @@ logging = config.logger
 
 import networkx
 import obonet as obonet
-import json
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 
 def load_annotations(data_folder):
@@ -73,13 +74,22 @@ def create_doid_mondo_dict(all_doids):
     """
     doid_mondo_dict = {}
     start = 0;
-    interval = 900
+    # POST bodies over ~10 KB intermittently get a 500 from mydisease.info
+    interval = 500
+    url = 'http://mydisease.info/v1/query'
     headers = {'content-type': 'application/x-www-form-urlencoded'}
+    session = requests.Session()
+    # the query endpoint is read-only, so POSTs are safe to retry
+    retries = Retry(total=5, backoff_factor=1,
+                    status_forcelist=[500, 502, 503, 504],
+                    allowed_methods=['POST'])
+    session.mount(url, HTTPAdapter(max_retries=retries))
     while(start < len(all_doids)):
         q = ','.join(all_doids[start:start+interval])
-        params = 'q='+ q + "&scopes=mondo.xrefs.doid"
-        res = requests.post('http://mydisease.info/v1/query', data=params, headers=headers)
-        response_json = json.loads(res.text)
+        params = 'q='+ q + "&scopes=mondo.xrefs.doid&fields=_id"
+        res = session.post(url, data=params, headers=headers, timeout=60)
+        res.raise_for_status()
+        response_json = res.json()
         for i in range(0,len(response_json)):
             if "_id" in response_json[i]:
                 doid_mondo_dict[response_json[i]["query"]] = response_json[i]["_id"]

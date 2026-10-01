@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 import bs4
 import requests
 from biothings.utils.common import open_anyfile
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from .umls_secret import UMLS_API_KEY
 
@@ -51,6 +53,8 @@ TS_MAPPING = {
     'S': 'non-preferred'
 }
 API_ENDPOINT = 'http://mydisease.info/v1/query'
+# POST bodies over ~10 KB intermittently get a 500 from mydisease.info
+QUERY_BATCH_SIZE = 500
 REQUEST_TIMEOUT = 60
 WANTED_SEMANTIC_TYPES = DISEASE_SEMANTIC_TYPES | PHENOTYPE_SEMANTIC_TYPES
 
@@ -112,9 +116,14 @@ def parse_mrconso(archive_path, data_path: Union[str, bytes], wanted: set) -> di
 def get_primary_ids(cuis: list):
     primary_id_mapping = {}
     s = requests.Session()
-    for cui_page in paginate(list(cuis), 1000):
-        data = {'q': ', '.join(
-            cui_page), 'scopes': 'mondo.xrefs.umls,disgenet.xrefs.umls'}
+    # /v1/query is read-only, so POSTs are safe to retry
+    retries = Retry(total=5, backoff_factor=1,
+                    status_forcelist=[500, 502, 503, 504],
+                    allowed_methods=['POST'])
+    s.mount(API_ENDPOINT, HTTPAdapter(max_retries=retries))
+    for cui_page in paginate(list(cuis), QUERY_BATCH_SIZE):
+        data = {'q': ', '.join(cui_page), 'scopes': 'mondo.xrefs.umls',
+                'fields': '_id'}
         response = s.post(API_ENDPOINT, data=data, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
         for result in response.json():
