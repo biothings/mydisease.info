@@ -1,4 +1,5 @@
-# MyDisease requirements
-biothings[hub] @ git+https://github.com/biothings/biothings.api.git@1.1.x
-pandas >= 1.4.3   # required by ctd
+# MyDisease hub requirements (hub venv: Python 3.14, built with uv)
+biothings[hub] @ git+https://github.com/biothings/biothings.api.git@1.3.x
+pandas >= 2.3.3   # ctd, disease_ontology, disgenet plugins
 lxml              # bs4 parsing
+obonet            # mondo, disease_ontology plugins
