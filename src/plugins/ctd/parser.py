@@ -1,3 +1,4 @@
+import gzip
 import json
 import math
 import os
@@ -35,12 +36,41 @@ def construct_mesh_omim_to_mondo_library(file_path_mondo):
     return umls_2_mondo
 
 
+# Columns of the CTD files, as listed in their "# Fields:" header, and the names we read them as
+PATHWAY_FIELDS = ['DiseaseName', 'DiseaseID', 'PathwayName', 'PathwayID', 'InferenceGeneSymbol']
+PATHWAY_NAMES = ['DiseaseName', 'DiseaseID', 'pathway_name', 'pathway_id', 'inference_gene_symbol']
+CHEMICAL_FIELDS = ['ChemicalName', 'ChemicalID', 'CasRN', 'DiseaseName', 'DiseaseID', 'DirectEvidence',
+                   'OrganismTerms', 'InferenceGeneSymbol', 'InferenceScore', 'OmimIDs', 'PubMedIDs']
+CHEMICAL_NAMES = ['chemical_name', 'mesh_chemical_id', 'cas_registry_number', 'DiseaseName', 'DiseaseID',
+                  'direct_evidence', 'organism_terms', 'inference_gene_symbol', 'inference_score', 'omim_id',
+                  'pubmed']
+# read but not loaded (yet): adding it to the docs needs a mapping for it
+CHEMICAL_SKIPPED = {'organism_terms'}
+
+
+def check_fields(file_path, expected):
+    """Fail clearly when a CTD file's columns (its "# Fields:" header) aren't the expected ones.
+
+    Otherwise pandas reads them shifted: CTD added OrganismTerms to CTD_chemicals_diseases in 2026-11.
+    """
+    with gzip.open(file_path, 'rt') as f:
+        for line in f:
+            if not line.startswith('#'):
+                break
+            if line.strip() == '# Fields:':
+                fields = next(f).lstrip('#').strip().split(',')
+                if fields != expected:
+                    raise ValueError(f"Unexpected columns in {os.path.basename(file_path)}: {fields}, "
+                                     f"expected {expected}")
+                return
+    raise ValueError(f"No '# Fields:' header found in {os.path.basename(file_path)}")
+
+
 def process_pathway(file_path_pathway):
+    check_fields(file_path_pathway, PATHWAY_FIELDS)
     # read in the data frame
     df_disease_pathway = pd.read_csv(file_path_pathway, sep=',', comment='#', compression='gzip',
-                                     names=['DiseaseName', 'DiseaseID', 'pathway_name',
-                                            'pathway_id', 'inference_gene_symbol'],
-                                     dtype=str)
+                                     names=PATHWAY_NAMES, dtype=str)
     d = {}
     # going to merge records with the same disease - pathway (but different inference_gene_symbol values)
     for grp, subdf in df_disease_pathway.groupby(['DiseaseID', 'pathway_id']):
@@ -68,6 +98,7 @@ def process_pathway(file_path_pathway):
 
 
 def process_chemical(file_path_chemical):
+    check_fields(file_path_chemical, CHEMICAL_FIELDS)
     chunksize = 100000
     d = []
     for chunk in pd.read_csv(
@@ -76,10 +107,7 @@ def process_chemical(file_path_chemical):
             sep=',',
             comment='#',
             compression='gzip',
-            names=['chemical_name', 'mesh_chemical_id', 'cas_registry_number',
-                   'DiseaseName', 'DiseaseID', 'direct_evidence',
-                   'inference_gene_symbol', 'inference_score', 'omim_id',
-                   'pubmed'],
+            names=CHEMICAL_NAMES,
             dtype=str):
         temp_chunk = chunk.copy()
         # Replace empty values with None
@@ -99,7 +127,7 @@ def process_chemical(file_path_chemical):
             for did, subdf in temp_chunk.groupby('DiseaseID'):
                 records = subdf.to_dict(orient='records')
                 chemical_related = [{k: v for k, v in record.items(
-                ) if k not in {'DiseaseName', 'DiseaseID'}} for record in records]
+                ) if k not in {'DiseaseName', 'DiseaseID'} | CHEMICAL_SKIPPED} for record in records]
                 drecord = {'_id': did, 'chemical': chemical_related}
                 d.append(drecord)
     finalDict = {}
