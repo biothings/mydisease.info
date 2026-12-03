@@ -49,9 +49,9 @@ CHEMICAL_SKIPPED = {'organism_terms'}
 
 
 def check_fields(file_path, expected):
-    """
-    Fail clearly when a CTD file's columns (its "# Fields:" header) aren't the expected ones,
-    instead of reading them shifted. CTD added OrganismTerms to CTD_chemicals_diseases in 2026-11.
+    """Fail clearly when a CTD file's columns (its "# Fields:" header) aren't the expected ones.
+
+    Otherwise pandas reads them shifted: CTD added OrganismTerms to CTD_chemicals_diseases in 2026-11.
     """
     with gzip.open(file_path, 'rt') as f:
         for line in f:
